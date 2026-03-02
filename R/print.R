@@ -110,8 +110,11 @@ print_coeftable = function(
   lastLine = "",
   show_signif = TRUE,
   gof_vals = NULL,
-  has_fes = FALSE
+  has_fes = FALSE,
+  gof_type = c("ols", "glm")
 ) {
+  gof_type = match.arg(gof_type)
+
   # Simple function that does as the function coeftable but handles special cases
   # => to take care of the case when the coefficient is bounded
 
@@ -158,17 +161,28 @@ print_coeftable = function(
 
   # Print goodness-of-fit metrics if available
   if (!is.null(gof_vals) && !all(is.na(gof_vals))) {
-    rmse = gof_vals["rmse"]
-    adj_r2 = gof_vals["adj_r2"]
-
-    # Format RMSE and Adj R2 on same line like fixest
-    if (!is.na(rmse) && !is.na(adj_r2)) {
-      cat(sprintf(
-        "RMSE: %s%sAdj. R2: %s\n",
-        format(round(rmse, 1), big.mark = ",", nsmall = 1),
-        strrep(" ", max(1, 20 - nchar(format(round(rmse, 1), big.mark = ",")))),
-        format(round(adj_r2, 6), nsmall = 6)
-      ))
+    if (gof_type == "ols") {
+      rmse = gof_vals["rmse"]
+      adj_r2 = gof_vals["adj_r2"]
+      if (!is.na(rmse) && !is.na(adj_r2)) {
+        cat(sprintf(
+          "RMSE: %s%sAdj. R2: %s\n",
+          format(round(rmse, 1), big.mark = ",", nsmall = 1),
+          strrep(" ", max(1, 20 - nchar(format(round(rmse, 1), big.mark = ",")))),
+          format(round(adj_r2, 6), nsmall = 6)
+        ))
+      }
+    } else if (gof_type == "glm") {
+      deviance_val = gof_vals["deviance"]
+      pseudo_r2 = gof_vals["pseudo_r2"]
+      if (!is.na(deviance_val) && !is.na(pseudo_r2)) {
+        cat(sprintf(
+          "Deviance: %s%sPseudo R2: %s\n",
+          format(round(deviance_val, 1), big.mark = ",", nsmall = 1),
+          strrep(" ", max(1, 20 - nchar(format(round(deviance_val, 1), big.mark = ",")))),
+          format(round(pseudo_r2, 6), nsmall = 6)
+        ))
+      }
     }
   }
 }
@@ -195,6 +209,78 @@ decimalFormat = function(x) {
   res[who_valid] = round(x_valid, pow_round)
 
   res
+}
+
+#' Print method for dbglm objects
+#' @param x `dbglm` object.
+#' @param fe Should the fixed effects be displayed? Default is `FALSE`.
+#' @param ... Other arguments passed to \code{\link[base]{print}}.
+#' @examples
+#' data("trade", package = "fixest")
+#' mod = dbglm(Euros ~ dist_km | Origin + Destination, family = poisson(), data = trade)
+#' print(mod)
+#' @export
+print.dbglm = function(x, fe = FALSE, ...) {
+  ct = x[["coeftable"]]
+  colnames(ct) = c("Estimate", "Std. Error", "z value", "Pr(>|z|)")
+  if (!isTRUE(fe) && !is.null(x$fe)) {
+    coef_names = x[["coef_names"]]
+    if (!is.null(coef_names)) {
+      ct = ct[coef_names, , drop = FALSE]
+    } else {
+      xvars = x[["xvars"]]
+      ct = ct[xvars, , drop = FALSE]
+    }
+  }
+  se_type = attr(x$vcov, "type")
+  n_clusters = attr(x$vcov, "n_clusters")
+  se_type = switch(
+    se_type,
+    "iid" = "IID",
+    "hc1" = "Heteroskedasticity-robust",
+    "cluster" = if (!is.null(n_clusters)) {
+      sprintf("Clustered (%d clusters)", n_clusters)
+    } else {
+      "Clustered"
+    }
+  )
+
+  fam_str = paste0(x$family$family, "(", x$family$link, ")")
+  cat("Compressed GLM estimation (", fam_str, "), Dep. Var.: ", x$yvar, "\n", sep = "")
+  cat(
+    "Observations.:",
+    prettyNum(x$nobs_orig, big.mark = ","),
+    "(original) |",
+    prettyNum(x$nobs, big.mark = ","),
+    "(compressed)",
+    "\n"
+  )
+  cat("Standard Errors:", se_type, "\n")
+
+  gof_vals = gof(x)
+
+  print_coeftable(ct, gof_vals = gof_vals, has_fes = !is.null(x$fe), gof_type = "glm")
+
+  # Convergence info
+  if (x$converged) {
+    cat(sprintf("Converged in %d iterations\n", x$n_iter))
+  } else {
+    cat(sprintf("NOT converged after %d iterations\n", x$n_iter))
+  }
+
+  # Collinearity info
+  collin_vars = x[["collin.var"]]
+  if (length(collin_vars) > 0) {
+    n_collin = length(collin_vars)
+    vars_str = paste(collin_vars, collapse = ", ")
+    if (n_collin == 1) {
+      cat(sprintf("1 variable was removed because of collinearity (%s)\n", vars_str))
+    } else {
+      cat(sprintf("%d variables were removed because of collinearity (%s)\n", n_collin, vars_str))
+    }
+  }
+
+  invisible(ct)
 }
 
 #' Print method for dbbinsreg objects (binsreg-compatible format)
