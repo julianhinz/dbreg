@@ -295,7 +295,134 @@ confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
   if (!missing(parm)) {
     ci = ci[parm, , drop = FALSE]
   }
-  
+
   ci
 }
 
+
+##
+## Stats methods for dbglm objects
+##
+
+#' Extract coefficients from dbglm objects
+#'
+#' @param object A `dbglm` object.
+#' @param fe Should the fixed effects be included? Default is `FALSE`.
+#' @param ... Additional arguments (currently unused).
+#' @export
+coef.dbglm = function(object, fe = FALSE, ...) {
+  ct = object[["coeftable"]]
+  if (!isTRUE(fe) && !is.null(object$fe)) {
+    coef_names = object[["coef_names"]]
+    if (!is.null(coef_names)) {
+      ct = ct[coef_names, , drop = FALSE]
+    } else {
+      xvars = object[["xvars"]]
+      ct = ct[xvars, , drop = FALSE]
+    }
+  }
+  out = ct[, "estimate"]
+  names(out) = rownames(ct)
+  out
+}
+
+#' Variance-covariance matrix for dbglm objects
+#'
+#' @param object A `dbglm` object.
+#' @param ... Additional arguments (currently unused).
+#' @export
+vcov.dbglm = function(object, ...) {
+  object[["vcov"]]
+}
+
+#' Confidence intervals for dbglm objects
+#'
+#' Uses z-quantiles (normal distribution) instead of t-quantiles.
+#'
+#' @param object A `dbglm` object.
+#' @param parm Parameter specification (names or indices).
+#' @param level Confidence level. Default is 0.95.
+#' @param fe Should fixed effects be included? Default is `FALSE`.
+#' @param ... Additional arguments (currently unused).
+#' @importFrom stats qnorm
+#' @export
+confint.dbglm = function(object, parm, level = 0.95, fe = FALSE, ...) {
+  ct = object[["coeftable"]]
+  if (!isTRUE(fe) && !is.null(object$fe)) {
+    coef_names = object[["coef_names"]]
+    if (!is.null(coef_names)) {
+      ct = ct[coef_names, , drop = FALSE]
+    } else {
+      xvars = object[["xvars"]]
+      ct = ct[xvars, , drop = FALSE]
+    }
+  }
+
+  cf = ct[, "estimate"]
+  ses = ct[, "std.error"]
+
+  a = (1 - level) / 2
+  z_crit = qnorm(1 - a)
+  ci = cbind(cf - z_crit * ses, cf + z_crit * ses)
+  rownames(ci) = rownames(ct)
+  colnames(ci) = sprintf("%.1f %%", 100 * c(a, 1 - a))
+
+  if (!missing(parm)) {
+    ci = ci[parm, , drop = FALSE]
+  }
+
+  ci
+}
+
+#' Predict method for dbglm objects
+#'
+#' @param object A `dbglm` object.
+#' @param newdata Data frame for predictions.
+#' @param type Type of prediction: `"response"` (default) returns predictions on
+#'   the response scale (exp(eta)), `"link"` returns the linear predictor.
+#' @param ... Additional arguments (currently unused).
+#' @importFrom stats reformulate
+#' @export
+predict.dbglm = function(
+  object,
+  newdata = NULL,
+  type = c("response", "link"),
+  ...
+) {
+  type = match.arg(type)
+
+  if (is.null(newdata)) {
+    # Use stored fitted values from IRLS (exact, includes FOC corrections)
+    if (!is.null(object$mu)) {
+      if (type == "response") {
+        return(object$mu)
+      } else {
+        return(log(object$mu))
+      }
+    } else {
+      stop("newdata is required for predictions.")
+    }
+  }
+
+  # Ensure FE columns are factors
+  fe = object$fe
+  if (length(fe)) {
+    for (f in fe) {
+      newdata[[f]] = factor(newdata[[f]])
+    }
+  }
+
+  betas = coef(object, fe = TRUE)
+  xvars = object$xvars
+  mm = stats::model.matrix(reformulate(c(xvars, fe)), data = newdata)
+
+  # Match columns
+  common = intersect(names(betas), colnames(mm))
+  eta = as.vector(mm[, common, drop = FALSE] %*% betas[common])
+
+  if (type == "response") {
+    return(exp(eta))
+  } else {
+    return(eta)
+  }
+}
