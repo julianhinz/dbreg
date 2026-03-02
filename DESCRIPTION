@@ -34,7 +34,8 @@ Authors@R:
     )
   )
 Description: Leverages database backends to run regressions on very large
-  datasets, which may not fit into R's memory. Various acceleration
+  datasets, which may not fit into R's memory. Supports both OLS and GLM
+  (Poisson, Gamma, Gaussian-log) estimation. Various acceleration
   strategies---e.g., Wong et al. (2021) <doi:10.48550/arXiv.2102.11297> and
   Arkhangelsky & Imbens (2024) <https://doi.org/10.1093/restud/rdad089>---allow
   for highly efficient computation, while robust standard errors are
