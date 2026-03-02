@@ -73,3 +73,53 @@ glance.dbreg = function(x, ...) {
     row.names = NULL
   )
 }
+
+#' Tidiers for `dbglm` objects
+#' @description Provides \code{broom::tidy} and \code{broom::glance} methods for
+#' "dbglm" objects.
+#' @param x a model of class `dbglm`.
+#' @param conf.int Logical indicating whether to include confidence intervals.
+#' @param conf.level Confidence level for intervals. Default is 0.95.
+#' @param fe Should the fixed effects be tidied too? Default is `FALSE`.
+#' @param ... Additional arguments (currently unused).
+#' @name tidiers_dbglm
+#' @rdname tidiers_dbglm
+#' @export
+tidy.dbglm = function(x, conf.int = FALSE, conf.level = 0.95, fe = FALSE, ...) {
+  ct = x[["coeftable"]]
+  if (!isTRUE(fe) && !is.null(x$fe)) {
+    coef_names = x[["coef_names"]]
+    if (!is.null(coef_names)) {
+      ct = ct[coef_names, , drop = FALSE]
+    } else {
+      xvars = x[["xvars"]]
+      ct = ct[xvars, , drop = FALSE]
+    }
+  }
+  out = data.frame(term = rownames(ct), ct, row.names = NULL)
+
+  if (isTRUE(conf.int)) {
+    ci = confint(x, level = conf.level, fe = fe)
+    out$conf.low = ci[, 1]
+    out$conf.high = ci[, 2]
+  }
+
+  return(out)
+}
+
+#' @rdname tidiers_dbglm
+#' @export
+glance.dbglm = function(x, ...) {
+  data.frame(
+    deviance = x$deviance,
+    null.deviance = x$null_deviance,
+    pseudo.r.squared = x$pseudo_r2,
+    nobs = x$nobs_orig,
+    df.residual = x$df_residual,
+    n.iter = x$n_iter,
+    converged = x$converged,
+    family = x$family$family,
+    link = x$family$link,
+    row.names = NULL
+  )
+}
