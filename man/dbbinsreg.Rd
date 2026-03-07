@@ -111,7 +111,7 @@ Default is \code{FALSE}.}
 
 \item{vcov}{Character string or formula for standard errors. Options are
 \code{"HC1"} (default, heteroskedasticity-robust, matches
-\code{\link[binsreg]{binsreg}}), \code{"iid"}, or a one-sided formula for
+\code{binsreg::binsreg()}), \code{"iid"}, or a one-sided formula for
 clustered standard errors (e.g., \code{~cluster_var}).}
 
 \item{level}{Numeric in the range \verb{[0,1]}, giving the confidence level for
@@ -134,7 +134,7 @@ console? Defaults to \code{FALSE}. This can be overridden for a single call
 by supplying \code{verbose = TRUE}, or set globally via
 \code{options(dbreg.verbose = TRUE)}.}
 
-\item{dots}{Alias for \code{points} for \code{\link[binsreg]{binsreg}} compatibility.
+\item{dots}{Alias for \code{points} for \code{binsreg::binsreg()} compatibility.
 If not \code{NULL}, overrides the \code{points} argument.}
 
 \item{...}{Additional arguments passed to \code{\link{plot.dbbinsreg}}, which
@@ -175,7 +175,7 @@ database backend introduces its own set of tradeoffs. We cover the most
 important points of similarity and difference below.
 \subsection{Core API and bin selection}{
 
-We aim to mimic the \code{\link[binsreg]{binsreg}} API as much as possible.
+We aim to mimic the \code{binsreg::binsreg()} API as much as possible.
 Key parameter mappings include:
 \itemize{
 \item \code{points} (alias \code{dots}): Point estimates at bin means
@@ -192,10 +192,10 @@ Key parameter mappings include:
 }
 }
 
-\strong{Important:} Unlike \code{\link[binsreg]{binsreg}}, \code{dbbinsreg} does
+\strong{Important:} Unlike \code{binsreg::binsreg()}, \code{dbbinsreg} does
 not automatically select the IMSE-optimal number of bins. Rather, users must
 specify \code{nbins} manually (with a default of value of 20). For guidance
-on bin selection, see \code{\link[binsreg]{binsregselect}} or Cattaneo et al.
+on bin selection, see \code{binsreg::binsregselect()} or Cattaneo et al.
 (2024).
 }
 
@@ -239,7 +239,7 @@ of the relationship rather than individual point estimates.
 
 There are two important caveats, regarding \code{dbbinsreg}'s CB support:
 \itemize{
-\item Unlike \code{\link[binsreg]{binsreg}}, which evaluates CB on a fine
+\item Unlike \code{binsreg::binsreg()}, which evaluates CB on a fine
 grid within each bin, \code{dbbinsreg} computes CB only at bin means (same points
 as CI). This is much simpler for our backend SQL implementation and should be
 sufficient for most applications.
@@ -251,12 +251,12 @@ sufficient for most applications.
 \subsection{Note on quantile bin boundaries}{
 
 When using quantile-spaced bins (\code{binspos = "qs"}), \code{dbbinsreg} uses SQL's
-\code{NTILE()} window function, while \code{\link[binsreg]{binsreg}} uses R's
+\code{NTILE()} window function, while \code{binsreg::binsreg()} uses R's
 \code{\link[stats]{quantile}} with \code{type = 2}. These algorithms have slightly
 different tie-breaking behavior, which can cause small differences in bin
 assignments at boundaries. In practice, differences are typically <1\% and
 become negligible with larger datasets. To match
-\code{\link[binsreg]{binsreg}} exactly, compute quantile breaks on a subset
+\code{binsreg::binsreg()} exactly, compute quantile breaks on a subset
 of data in R and pass them via the \code{binspos} argument as a numeric vector.
 }
 }
@@ -324,5 +324,5 @@ On Binscatter. \emph{American Economic Review}, 114(5): 1488-1514.
 \seealso{
 \code{\link{plot.dbbinsreg}} for plot customization,
 \code{\link{dbreg}} for the underlying regression engine,
-\code{\link[binsreg]{binsreg}} for the original implementation.
+\code{binsreg::binsreg()} for the original implementation.
 }

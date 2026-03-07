@@ -247,6 +247,9 @@ print.dbglm = function(x, fe = FALSE, ...) {
 
   fam_str = paste0(x$family$family, "(", x$family$link, ")")
   cat("Compressed GLM estimation (", fam_str, "), Dep. Var.: ", x$yvar, "\n", sep = "")
+  if (!is.null(x$engine)) {
+    cat("Engine:", x$engine, "\n")
+  }
   cat(
     "Observations.:",
     prettyNum(x$nobs_orig, big.mark = ","),
@@ -281,6 +284,40 @@ print.dbglm = function(x, fe = FALSE, ...) {
   }
 
   invisible(ct)
+}
+
+#' Print method for dbglm_diagnostics objects
+#' @param x `dbglm_diagnostics` object.
+#' @param ... Other arguments passed to \code{\link[base]{print}}.
+#' @export
+print.dbglm_diagnostics = function(x, ...) {
+  fam_str = paste0(x$family$family, "(", x$family$link, ")")
+  cat("dbglm diagnostics (", fam_str, ")\n", sep = "")
+  if (!is.null(x$backend)) {
+    cat("Backend:", x$backend, "\n")
+  }
+  cat(
+    "Observations.:",
+    prettyNum(x$original_rows, big.mark = ","),
+    "(original) |",
+    prettyNum(x$compressed_rows, big.mark = ","),
+    "(compressed)\n"
+  )
+  cat(sprintf("Compression ratio: %.6f\n", x$compression_ratio))
+  cat(sprintf("Slope columns: %s\n", prettyNum(x$p_slope, big.mark = ",")))
+  cat(sprintf("FE coefficients: %s\n", prettyNum(x$p_fe, big.mark = ",")))
+  cat(sprintf("Total identified parameters: %s\n", prettyNum(x$p_total, big.mark = ",")))
+  cat(sprintf("Dense slope matrix: %.6f GiB\n", x$dense_slope_gib))
+  cat(sprintf("Hypothetical dense dummy matrix: %.6f GiB\n", x$dense_dummy_gib))
+  if (!is.null(x$recommended_engine)) {
+    cat(sprintf("Recommended engine: %s\n", x$recommended_engine))
+    cat(sprintf("Reason: %s\n", x$recommended_reason))
+  }
+  if (nrow(x$fe_levels)) {
+    cat("FE levels:\n")
+    print(x$fe_levels, row.names = FALSE)
+  }
+  invisible(x)
 }
 
 #' Print method for dbbinsreg objects (binsreg-compatible format)
@@ -322,4 +359,3 @@ print.dbbinsreg = function(x, ...) {
   
   invisible(x)
 }
-

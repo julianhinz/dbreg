@@ -311,6 +311,12 @@ confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
 #' @param ... Additional arguments (currently unused).
 #' @export
 coef.dbglm = function(object, fe = FALSE, ...) {
+  if (isTRUE(fe) && identical(object$engine, "hybrid") && !isTRUE(object$fe_materialized) && length(object$fe)) {
+    stop(
+      "Hybrid dbglm objects do not materialize FE coefficients by default. Refit with engine = 'r' or 'duckdb' to recover FE coefficients.",
+      call. = FALSE
+    )
+  }
   ct = object[["coeftable"]]
   if (!isTRUE(fe) && !is.null(object$fe)) {
     coef_names = object[["coef_names"]]
@@ -347,6 +353,12 @@ vcov.dbglm = function(object, ...) {
 #' @importFrom stats qnorm
 #' @export
 confint.dbglm = function(object, parm, level = 0.95, fe = FALSE, ...) {
+  if (isTRUE(fe) && identical(object$engine, "hybrid") && !isTRUE(object$fe_materialized) && length(object$fe)) {
+    stop(
+      "Hybrid dbglm objects do not materialize FE coefficients by default. Refit with engine = 'r' or 'duckdb' to recover FE confidence intervals.",
+      call. = FALSE
+    )
+  }
   ct = object[["coeftable"]]
   if (!isTRUE(fe) && !is.null(object$fe)) {
     coef_names = object[["coef_names"]]
@@ -380,6 +392,14 @@ confint.dbglm = function(object, parm, level = 0.95, fe = FALSE, ...) {
 #' @param newdata Data frame for predictions.
 #' @param type Type of prediction: `"response"` (default) returns predictions on
 #'   the response scale (exp(eta)), `"link"` returns the linear predictor.
+#' @param conn,table,data,path Optional backend data source for SQL-backed
+#'   prediction. These mirror the data source arguments in \code{\link{dbglm}}.
+#' @param sql_only Logical. If `TRUE`, return the prediction SQL instead of
+#'   executing it.
+#' @param output_table Optional table name for materializing backend predictions.
+#'   Requires an explicit persistent \code{conn}.
+#' @param overwrite Logical. Overwrite \code{output_table} if it already
+#'   exists? Default is \code{FALSE}.
 #' @param ... Additional arguments (currently unused).
 #' @importFrom stats reformulate
 #' @export
@@ -387,11 +407,20 @@ predict.dbglm = function(
   object,
   newdata = NULL,
   type = c("response", "link"),
+  conn = NULL,
+  table = NULL,
+  data = NULL,
+  path = NULL,
+  sql_only = FALSE,
+  output_table = NULL,
+  overwrite = FALSE,
   ...
 ) {
   type = match.arg(type)
 
-  if (is.null(newdata)) {
+  has_backend_source = !is.null(conn) || !is.null(table) || !is.null(data) || !is.null(path)
+
+  if (is.null(newdata) && !has_backend_source) {
     # Use stored fitted values from IRLS (exact, includes FOC corrections)
     if (!is.null(object$mu)) {
       if (type == "response") {
@@ -399,30 +428,374 @@ predict.dbglm = function(
       } else {
         return(log(object$mu))
       }
+    } else if (identical(object$engine, "hybrid")) {
+      stop("Hybrid dbglm objects do not retain fitted values. Supply `newdata` for slope-only models or refit with another engine.", call. = FALSE)
     } else {
       stop("newdata is required for predictions.")
     }
   }
 
-  # Ensure FE columns are factors
-  fe = object$fe
-  if (length(fe)) {
-    for (f in fe) {
-      newdata[[f]] = factor(newdata[[f]])
+  if (has_backend_source) {
+    if (!is.null(newdata)) {
+      stop("Use either `newdata` or backend source arguments, not both.", call. = FALSE)
+    }
+    if (identical(object$engine, "hybrid") && length(object$fe) && !isTRUE(object$fe_materialized)) {
+      stop(
+        "Hybrid dbglm objects with non-materialized FE do not support backend prediction. Refit with engine = 'r' or 'duckdb' to enable FE-aware prediction.",
+        call. = FALSE
+      )
+    }
+    return(predict_dbglm_backend(
+      object = object,
+      type = type,
+      conn = conn,
+      table = table,
+      data = data,
+      path = path,
+      sql_only = sql_only,
+      output_table = output_table,
+      overwrite = overwrite
+    ))
+  }
+
+  if (!is.null(output_table)) {
+    stop("`output_table` is only available for backend predictions.", call. = FALSE)
+  }
+
+  if (identical(object$engine, "hybrid") && length(object$fe) && !isTRUE(object$fe_materialized)) {
+    stop(
+      "Hybrid dbglm objects with non-materialized FE do not support `predict(newdata = ...)`. Refit with engine = 'r' or 'duckdb' to enable FE-aware prediction.",
+      call. = FALSE
+    )
+  }
+
+  newdata = as.data.frame(newdata)
+
+  betas = object$betahat
+  if (is.null(betas)) {
+    stop("Stored slope coefficients are unavailable for prediction.", call. = FALSE)
+  }
+  beta_names = rownames(betas)
+  betas = as.numeric(betas[, 1])
+  names(betas) = beta_names
+
+  predict_formula = object$predict_formula
+  if (is.null(predict_formula)) {
+    predict_formula = reformulate(c(object$xvars, object$fe))
+  }
+  slope_formula = object$predict_slope_formula
+  if (is.null(slope_formula)) {
+    slope_formula = formula(object$fml, lhs = 0, rhs = 1)
+  }
+
+  needed_vars = all.vars(predict_formula)
+  missing_vars = setdiff(needed_vars, names(newdata))
+  if (length(missing_vars)) {
+    stop(
+      sprintf("newdata is missing required variables: %s", paste(missing_vars, collapse = ", ")),
+      call. = FALSE
+    )
+  }
+
+  xlevels = object$predict_xlevels
+  model_frame = tryCatch(
+    stats::model.frame(
+      predict_formula,
+      data = newdata,
+      xlev = xlevels,
+      na.action = stats::na.pass
+    ),
+    error = function(e) {
+      stop(sprintf("Failed to build prediction frame: %s", conditionMessage(e)), call. = FALSE)
+    }
+  )
+
+  slope_contrasts = object$predict_contrasts
+  if (!is.null(slope_contrasts)) {
+    slope_vars = all.vars(slope_formula)
+    slope_contrasts = slope_contrasts[names(slope_contrasts) %in% slope_vars]
+    if (!length(slope_contrasts)) {
+      slope_contrasts = NULL
     }
   }
 
-  betas = coef(object, fe = TRUE)
-  xvars = object$xvars
-  mm = stats::model.matrix(reformulate(c(xvars, fe)), data = newdata)
+  mm = stats::model.matrix(
+    slope_formula,
+    data = model_frame,
+    contrasts.arg = slope_contrasts
+  )
+  colnames(mm) = standardize_coef_names(colnames(mm))
 
-  # Match columns
-  common = intersect(names(betas), colnames(mm))
-  eta = as.vector(mm[, common, drop = FALSE] %*% betas[common])
+  mm_aligned = matrix(0, nrow(mm), length(betas), dimnames = list(NULL, names(betas)))
+  common = intersect(colnames(mm), names(betas))
+  mm_aligned[, common] = mm[, common, drop = FALSE]
+  eta = as.vector(mm_aligned %*% betas)
+
+  if (!is.null(object$alpha) && length(object$fe)) {
+    for (f in object$fe) {
+      alpha_f = object$alpha[[f]]
+      eta = eta + unname(alpha_f[as.character(model_frame[[f]])])
+    }
+  }
 
   if (type == "response") {
     return(exp(eta))
   } else {
     return(eta)
   }
+}
+
+
+#' Predict dbglm objects against a backend source
+#' @keywords internal
+predict_dbglm_backend = function(object, type, conn, table, data, path, sql_only, output_table, overwrite) {
+  db_setup = setup_db_connection(conn, table, data, path, caller = "predict_dbglm")
+  conn = db_setup$conn
+  own_conn = db_setup$own_conn
+  from_statement = db_setup$from_statement
+
+  on.exit({
+    if (own_conn && DBI::dbIsValid(conn)) DBI::dbDisconnect(conn)
+  })
+
+  select_sql = build_dbglm_prediction_sql(
+    object = object,
+    from_statement = from_statement,
+    type = type,
+    include_input = !is.null(output_table)
+  )
+  sql = build_dbglm_prediction_output_sql(
+    conn = conn,
+    select_sql = select_sql,
+    output_table = output_table
+  )
+
+  if (isTRUE(sql_only)) {
+    return(sql)
+  }
+
+  if (!is.null(output_table)) {
+    if (isTRUE(own_conn)) {
+      stop("`output_table` requires an explicit persistent database connection.", call. = FALSE)
+    }
+    if (isTRUE(overwrite)) {
+      output_table_sql = as.character(DBI::dbQuoteIdentifier(conn, output_table))
+      DBI::dbExecute(conn, paste0("DROP TABLE IF EXISTS ", output_table_sql))
+    }
+    tryCatch(
+      DBI::dbExecute(conn, sql),
+      error = function(e) {
+        msg = conditionMessage(e)
+        if (!isTRUE(overwrite) && grepl("already exists|exists", msg, ignore.case = TRUE)) {
+          stop(sprintf("Table `%s` already exists. Set `overwrite = TRUE` to replace it.", output_table), call. = FALSE)
+        }
+        stop(e)
+      }
+    )
+    return(invisible(output_table))
+  }
+
+  DBI::dbGetQuery(conn, sql)$prediction
+}
+
+
+#' Build a SQL prediction query for dbglm objects
+#' @keywords internal
+build_dbglm_prediction_sql = function(object, from_statement, type, include_input = FALSE) {
+  if (!is.null(object$predict_contrasts) && length(object$predict_contrasts)) {
+    unsupported = vapply(
+      object$predict_contrasts,
+      function(x) !(is.null(x) || identical(x, "contr.treatment")),
+      logical(1)
+    )
+    if (any(unsupported)) {
+      stop("SQL prediction currently supports treatment-coded factors only.", call. = FALSE)
+    }
+  }
+
+  slope_formula = object$predict_slope_formula
+  if (is.null(slope_formula)) {
+    slope_formula = formula(object$fml, lhs = 0, rhs = 1)
+  }
+
+  sql_design = sql_model_matrix_from_xlevels(
+    formula = slope_formula,
+    xlevels = object$predict_xlevels,
+    fe_vars = object$fe
+  )
+
+  betas = object$betahat
+  if (is.null(betas)) {
+    stop("Stored slope coefficients are unavailable for SQL prediction.", call. = FALSE)
+  }
+  betas = as.numeric(betas[, 1])
+  names(betas) = rownames(object$betahat)
+
+  rhs_terms = terms(slope_formula)
+  xb_terms = character(0)
+  if (attr(rhs_terms, "intercept") == 1 && "(Intercept)" %in% names(betas)) {
+    xb_terms = c(xb_terms, sprintf("%s * 1.0", sql_num(betas["(Intercept)"])))
+  }
+
+  if (length(sql_design$col_names)) {
+    std_names = standardize_coef_names(sql_design$col_names)
+    common = intersect(std_names, names(betas))
+    xb_terms = c(
+      xb_terms,
+      vapply(
+        common,
+        function(nm) {
+          idx = match(nm, std_names)
+          sprintf("%s * (%s)", sql_num(betas[[nm]]), sql_design$select_exprs[[idx]])
+        },
+        character(1)
+      )
+    )
+  }
+  xb_expr = if (length(xb_terms)) paste(xb_terms, collapse = " + ") else "0.0"
+
+  fe_exprs = character(0)
+  if (!is.null(object$alpha) && length(object$fe)) {
+    fe_exprs = vapply(
+      object$fe,
+      function(f) sql_fe_offset_case_expr(f, object$alpha[[f]], table_alias = "pred"),
+      character(1)
+    )
+  }
+  fe_expr = if (length(fe_exprs)) paste(fe_exprs, collapse = " + ") else "0.0"
+  eta_expr = paste0("(", xb_expr, ") + (", fe_expr, ")")
+  pred_expr = if (type == "response") paste0("EXP(", eta_expr, ")") else eta_expr
+
+  paste0(
+    "SELECT ",
+    if (isTRUE(include_input)) "pred.*, " else "",
+    pred_expr,
+    " AS prediction\n",
+    "FROM (SELECT * ",
+    from_statement,
+    ") AS pred"
+  )
+}
+
+
+#' Build a materialized prediction SQL statement
+#' @keywords internal
+build_dbglm_prediction_output_sql = function(conn, select_sql, output_table = NULL) {
+  if (is.null(output_table)) {
+    return(select_sql)
+  }
+
+  output_table_sql = as.character(DBI::dbQuoteIdentifier(conn, output_table))
+  paste0("CREATE TABLE ", output_table_sql, " AS ", select_sql)
+}
+
+
+#' Build SQL design expressions from stored dbglm factor levels
+#' @keywords internal
+sql_model_matrix_from_xlevels = function(formula, xlevels = list(), fe_vars = character(), sep = "_x_") {
+  tt = terms(formula)
+  term_labels = attr(tt, "term.labels")
+  if (!length(term_labels)) {
+    return(list(select_exprs = character(), col_names = character(), factor_levels = xlevels))
+  }
+
+  vars = unique(all.vars(formula))
+  col_info = list(types = list(), levels = list())
+  for (v in vars) {
+    if (v %in% names(xlevels)) {
+      col_info$types[[v]] = "factor"
+      col_info$levels[[v]] = as.character(xlevels[[v]])
+    } else {
+      col_info$types[[v]] = "numeric"
+    }
+  }
+
+  result = list(select_exprs = character(), col_names = character())
+  for (term in term_labels) {
+    expanded = expand_prediction_term(
+      term = term,
+      col_info = col_info,
+      sep = sep,
+      all_terms = unique(c(term_labels, fe_vars)),
+      fe_vars = fe_vars
+    )
+    result$select_exprs = c(result$select_exprs, vapply(expanded, `[[`, character(1), "sql"))
+    result$col_names = c(result$col_names, vapply(expanded, `[[`, character(1), "name"))
+  }
+  result$factor_levels = xlevels
+  result
+}
+
+
+#' Expand a prediction term into SQL expressions
+#' @keywords internal
+expand_prediction_term = function(term, col_info, sep = "_x_", all_terms = character(), fe_vars = character()) {
+  vars = strsplit(term, ":", fixed = TRUE)[[1]]
+  is_interaction = length(vars) > 1
+  expansions = lapply(vars, function(v) {
+    drop_ref = TRUE
+    if (is_interaction && identical(col_info$types[[v]], "factor")) {
+      other_term = paste(sort(setdiff(vars, v)), collapse = ":")
+      drop_ref = v %in% fe_vars || other_term %in% all_terms
+    }
+    expand_prediction_variable(v, col_info, in_interaction = is_interaction, drop_ref = drop_ref)
+  })
+  cross_product(expansions, sep)
+}
+
+
+#' Expand a prediction variable into a SQL expression
+#' @keywords internal
+expand_prediction_variable = function(var, col_info, in_interaction, drop_ref = TRUE) {
+  is_factor = identical(col_info$types[[var]], "factor")
+  if (!is_factor) {
+    return(list(list(sql = paste0("pred.", var), name = var)))
+  }
+
+  lvls = as.character(col_info$levels[[var]])
+  if (length(lvls) < 2) {
+    return(list(list(sql = "1.0", name = paste0(var, "_constant"))))
+  }
+  if (drop_ref) {
+    lvls = lvls[-1]
+  }
+  known_lvls = as.character(col_info$levels[[var]])
+  known_sql = paste(sprintf("'%s'", gsub("'", "''", known_lvls)), collapse = ", ")
+
+  lapply(lvls, function(lvl) {
+    lvl_escaped = gsub("'", "''", lvl)
+    list(
+      sql = paste0(
+        "CASE ",
+        "WHEN CAST(pred.", var, " AS VARCHAR) IS NULL THEN NULL ",
+        "WHEN CAST(pred.", var, " AS VARCHAR) = '", lvl_escaped, "' THEN 1.0 ",
+        "WHEN CAST(pred.", var, " AS VARCHAR) IN (", known_sql, ") THEN 0.0 ",
+        "ELSE NULL END"
+      ),
+      name = paste0(var, lvl)
+    )
+  })
+}
+
+
+#' Build a SQL CASE expression for absorbed FE offsets
+#' @keywords internal
+sql_fe_offset_case_expr = function(fe_name, alpha, table_alias = "pred") {
+  alpha = alpha[order(names(alpha))]
+  branches = paste(
+    sprintf(
+      "WHEN CAST(%s.%s AS VARCHAR) = '%s' THEN %s",
+      table_alias,
+      fe_name,
+      gsub("'", "''", names(alpha)),
+      vapply(alpha, sql_num, character(1))
+    ),
+    collapse = " "
+  )
+  paste0(
+    "CASE ",
+    "WHEN CAST(", table_alias, ".", fe_name, " AS VARCHAR) IS NULL THEN NULL ",
+    branches,
+    " ELSE NULL END"
+  )
 }

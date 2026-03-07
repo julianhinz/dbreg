@@ -4,7 +4,15 @@
 \alias{update_fe_foc}
 \title{Update fixed effects via closed-form FOC}
 \usage{
-update_fe_foc(eta, compressed_dat, fe, fam_info, X, beta)
+update_fe_foc(
+  compressed_dat,
+  fe,
+  fam_info,
+  eta_xb,
+  fe_state = NULL,
+  tolerance = 1e-10,
+  max_iterations = 100L
+)
 }
 \description{
 Update fixed effects via closed-form FOC

@@ -12,3 +12,5 @@ nyc-taxi/
 vignettes/
 .here
 README.qmd
+^\\.agents$
+^IMPROVEMENTS\\.md$

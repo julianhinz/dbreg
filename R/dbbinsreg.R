@@ -18,7 +18,7 @@
 #'   smoothness \eqn{s} for the points (point estimates at bin means). Default is
 #'   `c(0, 0)` for canonical binscatter (bin means). Set to `NULL` or `FALSE` to
 #'   suppress points. The smoothness `s` must satisfy `s <= p`.
-#' @param dots Alias for `points` for \code{\link[binsreg]{binsreg}} compatibility.
+#' @param dots Alias for `points` for \code{binsreg::binsreg()} compatibility.
 #'   If not `NULL`, overrides the `points` argument.
 #' @param line A vector `c(p, s)` specifying the polynomial degree \eqn{p} and
 #'   smoothness \eqn{s} for the line (evaluated on a grid within bins). Default
@@ -55,7 +55,7 @@
 #'   Default is `FALSE`.
 #' @param vcov Character string or formula for standard errors. Options are
 #'   `"HC1"` (default, heteroskedasticity-robust, matches
-#'   \code{\link[binsreg]{binsreg}}), `"iid"`, or a one-sided formula for
+#'   \code{binsreg::binsreg()}), `"iid"`, or a one-sided formula for
 #'    clustered standard errors (e.g., `~cluster_var`).
 #' @param level Numeric in the range `[0,1]`, giving the confidence level for
 #' the confidence levels and/or bands. Default is `0.95`.
@@ -99,7 +99,7 @@
 #' 
 #' ## Core API and bin selection 
 #'
-#' We aim to mimic the \code{\link[binsreg]{binsreg}} API as much as possible.
+#' We aim to mimic the \code{binsreg::binsreg()} API as much as possible.
 #' Key parameter mappings include:
 #' \itemize{
 #'   \item `points` (alias `dots`): Point estimates at bin means
@@ -116,10 +116,10 @@
 #'   }
 #' }
 #'
-#' **Important:** Unlike \code{\link[binsreg]{binsreg}}, \code{dbbinsreg} does
+#' **Important:** Unlike \code{binsreg::binsreg()}, \code{dbbinsreg} does
 #' not automatically select the IMSE-optimal number of bins. Rather, users must
 #' specify \code{nbins} manually (with a default of value of 20). For guidance
-#' on bin selection, see \code{\link[binsreg]{binsregselect}} or Cattaneo et al.
+#' on bin selection, see \code{binsreg::binsregselect()} or Cattaneo et al.
 #' (2024).
 #'
 #' ## Smoothness constraints
@@ -160,7 +160,7 @@
 #' of the relationship rather than individual point estimates.
 #'
 #' There are two important caveats, regarding \code{dbbinsreg}'s CB support:
-#' - Unlike \code{\link[binsreg]{binsreg}}, which evaluates CB on a fine
+#' - Unlike \code{binsreg::binsreg()}, which evaluates CB on a fine
 #' grid within each bin, `dbbinsreg` computes CB only at bin means (same points
 #' as CI). This is much simpler for our backend SQL implementation and should be
 #' sufficient for most applications.
@@ -170,12 +170,12 @@
 #' ## Note on quantile bin boundaries
 #'
 #' When using quantile-spaced bins (`binspos = "qs"`), `dbbinsreg` uses SQL's
-#' `NTILE()` window function, while \code{\link[binsreg]{binsreg}} uses R's
+#' `NTILE()` window function, while \code{binsreg::binsreg()} uses R's
 #' \code{\link[stats]{quantile}} with `type = 2`. These algorithms have slightly
 #' different tie-breaking behavior, which can cause small differences in bin
 #' assignments at boundaries. In practice, differences are typically <1% and
 #' become negligible with larger datasets. To match
-#' \code{\link[binsreg]{binsreg}} exactly, compute quantile breaks on a subset
+#' \code{binsreg::binsreg()} exactly, compute quantile breaks on a subset
 #' of data in R and pass them via the `binspos` argument as a numeric vector.
 #'
 #' @references
@@ -184,7 +184,7 @@
 #'
 #' @seealso \code{\link{plot.dbbinsreg}} for plot customization,
 #'   \code{\link{dbreg}} for the underlying regression engine,
-#'   \code{\link[binsreg]{binsreg}} for the original implementation.
+#'   \code{binsreg::binsreg()} for the original implementation.
 #' @importFrom stats quantile
 #' @examples
 #' #

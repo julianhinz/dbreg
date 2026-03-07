@@ -4,7 +4,7 @@
 \alias{compute_glm_deviance}
 \title{Compute GLM deviance}
 \usage{
-compute_glm_deviance(sum_y, n_cell, mu, fam_info)
+compute_glm_deviance(compressed_dat, mu, fam_info)
 }
 \description{
 Compute GLM deviance

@@ -50,14 +50,15 @@ Imports:
   glue,
   MASS,
   Matrix,
+  Rcpp,
   stats,
   tinyplot
+LinkingTo:
+  Rcpp
 Suggests:
-  binsreg,
   here,
   fixest (>= 0.13.0),
   knitr,
-  quarto,
   tinytest
 Enhances:
   dbplyr
@@ -67,4 +68,3 @@ RoxygenNote: 7.3.3
 License: MIT + file LICENSE
 URL: https://grantmcdermott.com/dbreg/
 BugReports: https://github.com/grantmcdermott/dbreg/issues
-VignetteBuilder: quarto

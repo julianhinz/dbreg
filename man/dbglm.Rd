@@ -13,6 +13,7 @@ dbglm(
   path = NULL,
   vcov = "iid",
   cluster = NULL,
+  engine = c("r", "duckdb", "hybrid", "auto"),
   tolerance = 1e-08,
   max_iterations = 250L,
   separation = TRUE,
@@ -41,6 +42,13 @@ Options: \code{"iid"} (default), \code{"hc1"}, or a one-sided formula like
 \code{~cluster_var} for cluster-robust standard errors.}
 
 \item{cluster}{Optional clustering variable. See \code{\link{dbreg}}.}
+
+\item{engine}{Character string controlling where the compressed GLM is
+solved. \code{"r"} (default) pulls the compressed table into R and runs IRLS
+there. \code{"duckdb"} keeps the compressed problem in DuckDB. \code{"hybrid"}
+keeps DuckDB for compression and chunk streaming while running the FE updates
+and slope solve in memory. \code{"auto"} runs pre-fit diagnostics and chooses
+between the two engines.}
 
 \item{tolerance}{Convergence tolerance for IRLS. Default is \code{1e-8}.}
 

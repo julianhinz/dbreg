@@ -4,7 +4,19 @@
 \alias{predict.dbglm}
 \title{Predict method for dbglm objects}
 \usage{
-\method{predict}{dbglm}(object, newdata = NULL, type = c("response", "link"), ...)
+\method{predict}{dbglm}(
+  object,
+  newdata = NULL,
+  type = c("response", "link"),
+  conn = NULL,
+  table = NULL,
+  data = NULL,
+  path = NULL,
+  sql_only = FALSE,
+  output_table = NULL,
+  overwrite = FALSE,
+  ...
+)
 }
 \arguments{
 \item{object}{A `dbglm` object.}
@@ -13,6 +25,18 @@
 
 \item{type}{Type of prediction: `"response"` (default) returns predictions on
 the response scale (exp(eta)), `"link"` returns the linear predictor.}
+
+\item{conn, table, data, path}{Optional backend data source for SQL-backed
+prediction. These mirror the data source arguments in \code{\link{dbglm}}.}
+
+\item{sql_only}{Logical. If `TRUE`, return the prediction SQL instead of
+executing it.}
+
+\item{output_table}{Optional table name for materializing backend predictions.
+Requires an explicit persistent \code{conn}.}
+
+\item{overwrite}{Logical. Overwrite \code{output_table} if it already
+exists? Default is \code{FALSE}.}
 
 \item{...}{Additional arguments (currently unused).}
 }

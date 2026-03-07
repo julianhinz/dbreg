@@ -13,6 +13,7 @@ compress_for_glm(
   has_interactions,
   fe,
   fml,
+  fam_info,
   sql_only,
   verbose
 )
